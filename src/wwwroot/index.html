@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>로봇 그리퍼 설계 대회 · WASM Lab</title>
+  <link rel="icon" href="./icon.svg">
+  <link rel="stylesheet" href="./lab.css">
+  <link rel="stylesheet" href="./style.css">
+  <meta name="description" content="집게를 설계하고 SimReady 물체를 옮겨 점수를 겨루는 3D 실험. .NET 11 WebAssembly가 접촉과 미끄러짐을 계산합니다.">
+  <link rel="preload" id="webassembly">
+  <script type="importmap"></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body data-lab="gripper">
+  <header id="topbar">
+    <div class="bar-content">
+      <a class="brand" href="https://christian289-playground.github.io/dotnetwasm-toy/" aria-label="WASM Lab 홈"><img src="./icon.svg" width="32" height="32" alt="">WASM Lab</a>
+      <a class="source" href="https://github.com/christian289-playground/dotnetwasm-gripper" target="_blank" rel="noopener">GitHub ↗</a>
+    </div>
+  </header>
+  <main>
+    <div class="intro">
+      <div><h1>로봇 그리퍼 설계 대회</h1><p>집게를 설계하고 물체를 떨어뜨리지 않고 옮겨 보세요. 준비되면 <a href="#contest-title">5문제 대회</a>에서 점수를 겨룹니다.</p></div>
+      <span id="status" role="status">불러오는 중…</span>
+    </div>
+
+    <div class="bench">
+      <section class="stage panel" aria-label="3D 시험대">
+        <div class="view">
+          <canvas id="scene" tabindex="0" aria-label="로봇 시험대. 드래그로 시점 회전, 스페이스로 재생, 좌우 화살표로 장면 이동"></canvas>
+          <div class="target"><strong id="item-name"></strong><span id="item-data"></span><span id="item-note"></span></div>
+          <figure class="pressure"><div><canvas id="pad-left" aria-hidden="true"></canvas><canvas id="pad-right" aria-hidden="true"></canvas></div><figcaption>패드 압력 <b id="pressure-now">–</b></figcaption></figure>
+          <div id="verdict" role="status" aria-live="polite" hidden><strong></strong><span></span></div>
+          <div class="cameras"><button id="view-wide" type="button" aria-pressed="true">전체</button><button id="view-close" type="button" aria-pressed="false">집게 따라가기</button></div>
+        </div>
+        <div class="player">
+          <button id="play" type="button" aria-label="재생">▶</button>
+          <div class="chart"><canvas id="load" aria-hidden="true"></canvas><input id="scrub" type="range" min="0" max="1" step="any" value="0" aria-label="재생 위치"></div>
+          <dl><div><dt id="phase">대기</dt><dd id="use">–</dd></div></dl>
+        </div>
+      </section>
+
+      <aside class="panel design">
+        <div id="items" role="group" aria-label="시험할 물체"></div>
+        <fieldset id="controls"><legend class="visually-hidden">집게 설계</legend></fieldset>
+        <dl class="measure">
+          <div><dt>재료량</dt><dd id="grams"></dd></div>
+          <div><dt>잡는 폭</dt><dd id="range"></dd></div>
+          <div><dt>손끝 휨</dt><dd id="flex"></dd></div>
+        </dl>
+        <div class="actions">
+          <button id="try" class="primary" type="button">이 물체 시험</button>
+          <button id="reset" type="button">초기화</button>
+          <button id="stl" type="button">손가락 STL</button>
+        </div>
+      </aside>
+    </div>
+
+    <section class="contest" aria-labelledby="contest-title">
+      <header>
+        <div><h2 id="contest-title">5문제 대회 <span class="mono" id="round"></span></h2><p class="hint">무작위로 고른 다섯 물체를 반복해서 옮깁니다. 위치·각도·질량 오차는 문제 번호로 정해져, 같은 문제에 다시 도전하면 설계 차이만 남습니다.</p></div>
+        <div class="toolbar">
+          <label>반복 <select id="repeats"><option value="1">1회</option><option value="3" selected>3회</option><option value="5">5회</option></select></label>
+          <button id="new-round" type="button">새 문제</button>
+          <button id="contest" class="primary" type="button">대회 시작</button>
+          <button id="skip" type="button" hidden>결과 바로 보기</button>
+        </div>
+      </header>
+      <ol id="slots"></ol>
+      <div id="score" class="panel" hidden><strong></strong><div class="bars"><i></i><i></i></div><p></p></div>
+    </section>
+
+    <section class="compare" aria-labelledby="compare-title">
+      <header><h2 id="compare-title">설계 비교</h2><button id="clear" type="button" hidden>기록 지우기</button></header>
+      <p id="empty" class="hint">대회를 마치면 설계와 점수가 여기에 남습니다. 기록은 이 브라우저에만 저장됩니다.</p>
+      <div class="table" tabindex="0" role="region" aria-label="설계 비교표" hidden><table><thead><tr><th>설계</th><th>문제</th><th>길이</th><th>간격</th><th>곡률</th><th>마찰</th><th>두께</th><th>힘</th><th>재료</th><th>성공</th><th>점수</th><th></th></tr></thead><tbody id="records"></tbody></table></div>
+    </section>
+
+    <details class="limits">
+      <summary>계산 방식과 한계</summary>
+      <ul>
+        <li>손가락·패드·틀은 Sculta가 만든 실제 입체입니다. .NET이 그 삼각형에서 부피(재료량), 단면 강성(휨), 패드 굴곡을 직접 잽니다.</li>
+        <li>패드는 2 mm 간격의 탄성 스프링으로, 접촉은 물체 메시의 겉면으로 계산합니다. 마찰은 압력이 높을수록 효율이 떨어지며, 미는 힘과 비트는 힘이 함께 한계를 넘으면 미끄러집니다.</li>
+        <li>질량과 생수병·망치·상자의 마찰값은 SimReady 파일의 기록입니다. 캔·골프공·컵의 마찰과 찌그러짐 한계는 이 실험의 가정값입니다. 무게중심은 겉모양이 균일하게 채워졌다고 보고 구하므로 속이 빈 물체는 실제와 다릅니다.</li>
+        <li>물체의 회전은 이동 방향의 세로 평면에서만 계산합니다. 물체 변형, 액체 출렁임, 공기 저항, 모터 지연은 없습니다. 실제 로봇의 안전이나 성능 판단에 쓸 수 없습니다.</li>
+      </ul>
+    </details>
+  </main>
+  <footer class="credits">
+    <span id="runtime"></span>
+    <span>모델: <a href="https://huggingface.co/datasets/nvidia/simready-assets">NVIDIA SimReady</a> · <a href="https://huggingface.co/datasets/codepawl/simready-glb">codepawl GLB 변환본</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · <a href="./credits.txt">모형 출처</a> · <a href="./licenses.txt">소프트웨어 라이선스</a></span>
+  </footer>
+</body>
+</html>
