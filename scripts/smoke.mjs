@@ -6,10 +6,24 @@ await verify(async (page, checkPage) => {
   const slide = (id, value) => page.locator(`#${id}`).fill(String(value));
   const number = async id => parseFloat(await page.textContent(`#${id}`));
   const item = name => page.locator('#items button', { hasText: name }).click();
-  async function attempt() {
-    await page.click('#try');
+  // Call after changing the object or design. That clears the old trial (scrubber disabled) and stays observable,
+  // unlike the hidden verdict during playback, which one slow frame or reduced motion can skip.
+  async function attempt(played = true) {
     await page.waitForSelector('#verdict', { state: 'hidden' });
-    await page.waitForSelector('#verdict:not([hidden])', { timeout: 60000 });
+    await page.waitForSelector('#scrub:disabled');
+    await page.evaluate(() => {
+      const button = document.querySelector('#play');
+      window.sawPlayback = false;
+      window.playback?.disconnect();
+      window.playback = new MutationObserver(() => { window.sawPlayback ||= button.getAttribute('aria-label') === '멈춤'; });
+      window.playback.observe(button, { attributes: true });
+    });
+    await page.click('#try');
+    await page.waitForFunction(() => {
+      const scrub = document.querySelector('#scrub');
+      return !scrub.disabled && +scrub.value === 1 && !document.querySelector('#verdict').hidden;
+    }, null, { timeout: 60000 });
+    assert.equal(await page.evaluate(() => window.sawPlayback), played, '재생 여부');
     return page.textContent('#verdict strong');
   }
 
@@ -37,6 +51,13 @@ await verify(async (page, checkPage) => {
   await slide('gap', 140);
   assert.equal(await attempt(), '닿지 않음');
 
+  // Reduced motion goes straight to a new verdict without playing.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await slide('gap', 88);
+  await slide('force', 20);
+  assert.equal(await attempt(false), '성공');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
   // The generated solid decides the material figure.
   await page.click('#reset');
   await page.waitForFunction(() => document.querySelector('#range').textContent.endsWith('88 mm'));
@@ -53,10 +74,19 @@ await verify(async (page, checkPage) => {
   await page.click('#reset');
   await page.selectOption('#repeats', '1');
   async function contest() {
+    const records = await page.locator('#records tr').count();
+    // Press skip the moment it appears: a short contest can end before an outside click arrives.
+    await page.evaluate(() => {
+      const skip = document.querySelector('#skip');
+      new MutationObserver((_, observer) => {
+        if (skip.hidden) return;
+        observer.disconnect();
+        skip.click();
+      }).observe(skip, { attributes: true });
+    });
     await page.click('#contest');
-    await page.click('#skip');
-    await page.waitForSelector('#score:not([hidden])', { timeout: 90000 });
-    await page.waitForSelector('#contest:not([disabled])');
+    await page.waitForFunction(n => document.querySelectorAll('#records tr').length === n + 1 &&
+      !document.querySelector('#contest').disabled && !document.querySelector('#score').hidden, records, { timeout: 90000 });
     return page.textContent('#score');
   }
   const round = await page.textContent('#round');
