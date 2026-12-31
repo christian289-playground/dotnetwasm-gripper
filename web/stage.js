@@ -4,6 +4,7 @@ import { Line2 } from 'three/addons/lines/Line2.js';
 import { LineGeometry } from 'three/addons/lines/LineGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createSwitch } from '../silk/switch.js';
 
 const HOME = 0.2; // start and target sit this far from the centre along the travel axis
 const good = new THREE.Color('#63dfba'), warn = new THREE.Color('#ffd27a'), bad = new THREE.Color('#ff6f6a');
@@ -12,6 +13,8 @@ export class Stage {
   constructor(canvas) {
     this.canvas = canvas;
     const renderer = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.output = createSwitch(renderer);
+    this.output.mount(document.querySelector('.intro'), () => this.draw());
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.shadowMap.enabled = true;
@@ -224,7 +227,7 @@ export class Stage {
   draw() {
     this.pending ??= requestAnimationFrame(() => {
       this.pending = null;
-      this.renderer.render(this.scene, this.camera);
+      this.output.render(this.scene, this.camera);
     });
   }
 }
