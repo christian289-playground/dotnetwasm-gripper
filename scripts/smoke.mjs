@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { verify } from './browser.mjs';
+import { compareRenderers } from './renderers.mjs';
 
 await verify(async (page, checkPage) => {
   const slide = (id, value) => page.locator(`#${id}`).fill(String(value));
   const number = async id => parseFloat(await page.textContent(`#${id}`));
   const item = name => page.locator('#items button', { hasText: name }).click();
+  // The recording has reached its end, so the scene stands still.
+  const finished = () => page.waitForFunction(() => {
+    const scrub = document.querySelector('#scrub');
+    return !scrub.disabled && +scrub.value === 1 && !document.querySelector('#verdict').hidden;
+  }, null, { timeout: 60000 });
   // Call after changing the object or design. That clears the old trial (scrubber disabled) and stays observable,
   // unlike the hidden verdict during playback, which one slow frame or reduced motion can skip.
   async function attempt(played = true) {
@@ -19,18 +25,16 @@ await verify(async (page, checkPage) => {
       window.playback.observe(button, { attributes: true });
     });
     await page.click('#try');
-    await page.waitForFunction(() => {
-      const scrub = document.querySelector('#scrub');
-      return !scrub.disabled && +scrub.value === 1 && !document.querySelector('#verdict').hidden;
-    }, null, { timeout: 60000 });
+    await finished();
     assert.equal(await page.evaluate(() => window.sawPlayback), played, '재생 여부');
     return page.textContent('#verdict strong');
   }
 
   // The opening trial really plays, and the scene is not blank.
-  await page.waitForSelector('#verdict:not([hidden])', { timeout: 60000 });
+  await finished();
   assert.equal(await page.textContent('#verdict strong'), '성공');
   assert.ok((await page.locator('#scene').screenshot()).length > 40000, '빈 3D 화면');
+  await compareRenderers(page, '.view');
 
   // Same design, different object; same object, different design.
   await item('장갑 상자');
